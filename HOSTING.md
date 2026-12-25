@@ -65,7 +65,54 @@ Dockge includes an interactive web terminal. Exposing port `5001` directly to th
 
 ---
 
-## 5. Security Checklist Before Launch
+## 5. VM Resource & Build Safeguards (`docker.slice` — 2 vCPU / 4 GB RAM)
+
+To prevent on-server Docker builds or runaway containers from starving SSH and freezing the VM without adding per-repo resource limits or `NODE_OPTIONS`, isolate the Docker daemon, `containerd` (BuildKit builds), and all containers inside a single systemd slice (`docker.slice`) capped below total VM capacity:
+
+1. **Create `/etc/systemd/system/docker.slice`** (caps all Docker workloads to ~85% CPU and 80%/90% RAM on a 2 vCPU / 4 GB VM, reserving ~30% of one vCPU and ~400 MB RAM for OS/SSH):
+   ```bash
+   sudo tee /etc/systemd/system/docker.slice > /dev/null <<'EOF'
+   [Unit]
+   Description=Slice for Docker daemon, builds, and containers
+   Before=slices.target
+
+   [Slice]
+   CPUQuota=170%
+   MemoryHigh=3200M
+   MemoryMax=3600M
+   EOF
+   ```
+2. **Route all containers into `docker.slice`** in `/etc/docker/daemon.json` (merge if the file already exists):
+   ```json
+   {
+     "exec-opts": ["native.cgroupdriver=systemd"],
+     "cgroup-parent": "docker.slice"
+   }
+   ```
+3. **Route `docker.service` and `containerd.service` (embedded BuildKit) into `docker.slice`:**
+   ```bash
+   sudo mkdir -p /etc/systemd/system/docker.service.d /etc/systemd/system/containerd.service.d
+   printf '[Service]\nSlice=docker.slice\n' | sudo tee /etc/systemd/system/docker.service.d/slice.conf /etc/systemd/system/containerd.service.d/slice.conf > /dev/null
+   ```
+4. **Ensure a 2 GB swapfile exists** (absorbs brief Node/Next.js build spikes before `MemoryMax` triggers):
+   ```bash
+   sudo swapon --show
+   # If empty:
+   sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+   echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+   ```
+5. **Reload and verify:**
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl restart containerd docker
+   systemctl status docker.slice
+   ```
+
+*(Adjust `CPUQuota` / `MemoryHigh` / `MemoryMax` proportionally if you resize the VM.)*
+
+---
+
+## 6. Security Checklist Before Launch
 
 - [ ] Docker container is configured with `cap_drop: [ ALL ]`.
 - [ ] Container security opt `no-new-privileges:true` is active.
@@ -73,3 +120,4 @@ Dockge includes an interactive web terminal. Exposing port `5001` directly to th
 - [ ] Reverse proxy is enforcing HTTPS with a valid TLS certificate.
 - [ ] Additional SSO / Access control gateway protects the web console.
 - [ ] Automated updates or version checking overhead is reviewed per organizational policies.
+- [ ] Host `docker.slice` (`CPUQuota`/`MemoryMax`) and 2 GB swapfile are configured on the VM.
