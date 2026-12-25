@@ -1,13 +1,14 @@
 # Build and run a production Dockge image from local source.
+# Target runtime: Docker Compose v5.3.1 (Compose Specification; no top-level `version:` key).
 # Configuration: copy .env.example → .env (Compose loads .env automatically)
 #
 # Usage:
 #   cp .env.example .env   # once
 #   mkdir -p stacks data
-#   docker compose -f compose.yaml up -d --build --cap-drop=ALL
-#   
+#   docker compose -f compose.yaml up -d --build
+#
 # Restart:
-#   docker compose -f compose.yaml up -d --force-recreate  
+#   docker compose -f compose.yaml up -d --force-recreate
 #
 # Stacks directory: host path must equal container path (Docker-via-socket).
 # Override with DOCKGE_STACKS_DIR in .env (absolute path). Default is /opt/stacks.
@@ -19,6 +20,10 @@ services:
       dockerfile: docker/Dockerfile.local
     image: ${DOCKGE_IMAGE:-dockge:local}
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "${NETBIRD_IP:-127.0.0.1}:${DOCKGE_HOST_PORT:-5001}:${DOCKGE_PORT:-5001}"
     volumes:
