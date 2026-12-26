@@ -4,7 +4,7 @@
 #
 # Usage:
 #   cp .env.example .env   # once
-#   mkdir -p stacks data
+#   mkdir -p data
 #   docker compose -f compose.yaml up -d --build
 #
 # Restart:
@@ -20,8 +20,12 @@ services:
       dockerfile: docker/Dockerfile.local
     image: ${DOCKGE_IMAGE:-dockge:local}
     restart: unless-stopped
-    cap_drop:
-      - ALL
+    # TODO: Re-evaluate cap_drop: [ALL] later. Dropping ALL removes CAP_DAC_OVERRIDE,
+    # which blocks uid=0 from writing to host-owned (1000:1000) ./data, /opt/stacks,
+    # and reading ~/.ssh (700/600). Need a clean workaround (e.g. non-root UID + socket
+    # group or scoped cap_add) before re-enabling.
+    # cap_drop:
+    #   - ALL
     security_opt:
       - no-new-privileges:true
     ports:
